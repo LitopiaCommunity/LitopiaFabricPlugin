@@ -1,0 +1,4 @@
+classTweaker	v1	official
+
+# Lecture directe des statistiques d'un joueur : Minecraft n'offre pas de les parcourir.
+accessible	field	net/minecraft/stats/StatsCounter	stats	Lit/unimi/dsi/fastutil/objects/Object2IntMap;

@@ -1,77 +1,125 @@
 plugins {
-	id 'fabric-loom' version '0.11-SNAPSHOT'
-	id 'maven-publish'
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
 
-sourceCompatibility = JavaVersion.VERSION_17
-targetCompatibility = JavaVersion.VERSION_17
+base {
+	archivesName = 'litopia-services'
+}
 
-archivesBaseName = project.archives_base_name
-version = project.mod_version
-group = project.maven_group
+loom {
+	accessWidenerPath = file('src/main/resources/litopia_services.classtweaker')
 
-repositories {
-	// Add repositories to retrieve artifacts from in here.
-	// You should only use this when depending on other mods because
-	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
-	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
-	// for more information about repositories.
-	maven { url 'https://jitpack.io' }
-	maven { url 'https://oss.sonatype.org/content/repositories/snapshots' }
-	maven { url 'https://mvnrepository.com/artifac' }
-	maven { url 'https://zoidberg.ukp.informatik.tu-darmstadt.de/artifactory/public-releases' }
-	maven { url 'https://maven.terraformersmc.com/releases' }
-	mavenCentral()
+	mods {
+		litopia_services {
+			sourceSet sourceSets.main
+		}
+	}
+
+	runs {
+		// Le mod n'existe que côté serveur : pas de lancement du client.
+		remove client
+	}
+}
+
+// Essais dans un vrai serveur Minecraft : ./gradlew runGameTest (lancé aussi par « build »).
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = 'litopia_services_gametest'
+		enableGameTests = true
+		enableClientGameTests = false
+	}
+}
+
+// Bibliothèques mises dans le jar du mod, avec tout ce dont elles dépendent.
+configurations {
+	embedded {
+		canBeConsumed = false
+		// Déjà fourni par Minecraft.
+		exclude group: 'org.slf4j'
+		// Annotations sans effet à l'exécution.
+		exclude group: 'org.jetbrains', module: 'annotations'
+	}
+
+	// Mods à côté du nôtre dans l'essai du jar final.
+	finalJarMods {
+		canBeConsumed = false
+		transitive = false
+	}
+
+	configureEach {
+		// JDA sans la voix : seuls les salons textuels servent ici.
+		exclude group: 'club.minnced', module: 'opus-java'
+		exclude group: 'com.google.crypto.tink', module: 'tink'
+	}
+
+	// « include » de Loom ne suit pas les dépendances : la liste complète lui est donnée ici.
+	include.withDependencies { included ->
+		embedded.incoming.artifacts.artifacts.each { artifact ->
+			included.add(project.dependencies.create(artifact.id.componentIdentifier.displayName))
+		}
+	}
 }
 
 dependencies {
-	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-	// Fabric API. This is technically optional, but you probably want it anyway.
-	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+	implementation "net.dv8tion:JDA:${project.jda_version}"
+	embedded "net.dv8tion:JDA:${project.jda_version}"
 
-	// Spring boot dependencies
-	implementation include('org.springframework.boot:spring-boot-starter-websocket:2.3.12.RELEASE')
-	implementation include('org.springframework.boot:spring-boot-starter-websocket:2.3.12.RELEASE')
+	finalJarMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	finalJarMods fabricApi.module('fabric-gametest-api-v1', project.fabric_api_version)
 
-	// OpenAPI swagger
-	implementation include('org.springdoc:springdoc-openapi-ui:1.6.13')
-
-	// Spring discord api
-	implementation include('com.discord4j:discord4j-core:3.2.3')
-}
-
-configurations {
-	all {
-		// We need to use fabric implementation of log4j
-		exclude group: 'org.springframework.boot', module: 'spring-boot-starter-logging'
-	}
+	testImplementation platform("org.junit:junit-bom:${project.junit_version}")
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 processResources {
-	inputs.property "version", project.version
+	def version = project.version
+	inputs.property 'version', version
 
-	filesMatching("fabric.mod.json") {
-		expand "version": project.version
+	filesMatching('fabric.mod.json') {
+		expand 'version': version
 	}
-}
-
-tasks.withType(JavaCompile).configureEach {
-	it.options.release = 17
 }
 
 java {
-	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-	// if it is present.
-	// If you remove this line, sources will not be generated.
-	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+	options.encoding = 'UTF-8'
+}
+
+test {
+	useJUnitPlatform()
+	// Un essai bloqué échoue au lieu de retenir la construction.
+	systemProperty 'junit.jupiter.execution.timeout.default', '60 s'
+	systemProperty 'junit.jupiter.execution.timeout.thread.mode.default', 'separate_thread'
 }
 
 jar {
-	from("LICENSE") {
-		rename { "${it}_${project.archivesBaseName}"}
+	from('LICENSE') {
+		rename { "${it}_litopia-services" }
 	}
+}
+
+tasks.register('gametestJar', Jar) {
+	from sourceSets.gametest.output
+	archiveClassifier = 'gametest'
+	destinationDirectory = layout.buildDirectory.dir('gametest-libs')
+}
+
+// Rejoue les essais avec le jar final et le lanceur officiel de Fabric, comme en production : c'est le seul
+// moyen de voir qu'une bibliothèque embarquée manque. Le mode « essais » ne demande pas d'accepter le CLUF.
+tasks.register('runFinalJarGameTest', net.fabricmc.loom.task.prod.ServerProductionRunTask) {
+	installerVersion = project.installer_version
+	mods.from(tasks.named('gametestJar'), configurations.finalJarMods)
+	runDir = layout.buildDirectory.dir('run/finalJar')
+	jvmArgs.add('-Dfabric-api.gametest')
 }
