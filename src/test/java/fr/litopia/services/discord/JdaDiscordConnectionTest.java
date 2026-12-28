@@ -35,6 +35,7 @@ class JdaDiscordConnectionTest {
 	private static final int ORDINARY = 0;
 	private static final int PIN_NOTICE = 6;
 	private static final int REPLY = 19;
+	private static final UUID STEVE = UUID.fromString("0a1b2c3d-0000-4000-8000-00000000abcd");
 
 	private final LogRecorder log = new LogRecorder();
 	private final BlockingQueue<String> received = new LinkedBlockingQueue<>();
@@ -58,19 +59,18 @@ class JdaDiscordConnectionTest {
 
 	@Test
 	void postsAsTheBotAndAsThePlayers() throws Exception {
-		UUID uuid = UUID.randomUUID();
 		connect(FakeDiscord.BOT_TOKEN);
 
 		// Envoyés avant la fin de la connexion : ils attendent, puis partent dans l'ordre.
-		connection.send(OutgoingMessage.fromBot("arrivée"));
-		connection.send(OutgoingMessage.fromPlayer(uuid, "Steve_", "@everyone salut"));
+		connection.send(OutgoingMessage.fromBot(STEVE, "arrivée"));
+		connection.send(OutgoingMessage.fromPlayer(STEVE, "Steve_", "@everyone salut"));
 
 		assertEquals(JsonParser.parseString("""
-				{"content":"arrivée","username":"Litobot","avatar_url":"https://cdn.discordapp.com/avatars/1/abc.png",
-				"allowed_mentions":{"parse":["users"]}}"""), relevantPart(nextPosted()));
+				{"content":"arrivée","username":"Litobot","avatar_url":"https://mc-heads.net/avatar/%s/128",
+				"allowed_mentions":{"parse":["users"]}}""".formatted(STEVE)), relevantPart(nextPosted()));
 		assertEquals(JsonParser.parseString("""
-				{"content":"@everyone salut","username":"Steve_","avatar_url":"https://crafatar.com/avatars/%s",
-				"allowed_mentions":{"parse":["users"]}}""".formatted(uuid)), relevantPart(nextPosted()));
+				{"content":"@everyone salut","username":"Steve_","avatar_url":"https://mc-heads.net/avatar/%s/128",
+				"allowed_mentions":{"parse":["users"]}}""".formatted(STEVE)), relevantPart(nextPosted()));
 	}
 
 	@Test
@@ -109,7 +109,7 @@ class JdaDiscordConnectionTest {
 		waitForLog("Pont Discord allumé");
 
 		for (int i = 0; i < 5; i++) {
-			connection.send(OutgoingMessage.fromBot("message " + i));
+			connection.send(OutgoingMessage.fromBot(STEVE, "message " + i));
 		}
 
 		long start = System.nanoTime();
@@ -126,7 +126,7 @@ class JdaDiscordConnectionTest {
 		discord.webhookDelayMillis = 500;
 		connect(FakeDiscord.BOT_TOKEN);
 		waitForLog("Pont Discord allumé");
-		connection.send(OutgoingMessage.fromBot("dernier départ"));
+		connection.send(OutgoingMessage.fromBot(STEVE, "dernier départ"));
 
 		connection.stop(Duration.ofSeconds(5));
 		assertEquals("dernier départ", discord.postedMessages.remove().get("content").getAsString());
@@ -137,7 +137,7 @@ class JdaDiscordConnectionTest {
 		discord.webhookDelayMillis = 10_000;
 		connect(FakeDiscord.BOT_TOKEN);
 		waitForLog("Pont Discord allumé");
-		connection.send(OutgoingMessage.fromBot("trop lent"));
+		connection.send(OutgoingMessage.fromBot(STEVE, "trop lent"));
 
 		long start = System.nanoTime();
 		connection.stop(Duration.ofSeconds(1));
@@ -152,7 +152,7 @@ class JdaDiscordConnectionTest {
 		waitForLog("Pont Discord allumé");
 
 		for (int i = 0; i < 5; i++) {
-			connection.send(OutgoingMessage.fromBot("message " + i));
+			connection.send(OutgoingMessage.fromBot(STEVE, "message " + i));
 		}
 
 		connection.stop(Duration.ofSeconds(1));
@@ -166,7 +166,7 @@ class JdaDiscordConnectionTest {
 		connectOnceBack(discordIsBack, Clock.systemUTC());
 
 		for (int i = 0; i < 205; i++) {
-			connection.send(OutgoingMessage.fromBot("message " + i));
+			connection.send(OutgoingMessage.fromBot(STEVE, "message " + i));
 		}
 
 		discordIsBack.countDown();
@@ -182,9 +182,9 @@ class JdaDiscordConnectionTest {
 		AtomicReference<Duration> elapsed = new AtomicReference<>(Duration.ZERO);
 		connectOnceBack(discordIsBack, shiftedClock(elapsed));
 
-		connection.send(OutgoingMessage.fromBot("vieux"));
+		connection.send(OutgoingMessage.fromBot(STEVE, "vieux"));
 		elapsed.set(Duration.ofMinutes(3));
-		connection.send(OutgoingMessage.fromBot("récent"));
+		connection.send(OutgoingMessage.fromBot(STEVE, "récent"));
 		elapsed.set(Duration.ofMinutes(6));
 		discordIsBack.countDown();
 
@@ -214,7 +214,7 @@ class JdaDiscordConnectionTest {
 	void explainsAWrongToken() throws Exception {
 		connect("mauvais-jeton");
 		waitForLog("ERROR Pont Discord éteint : le jeton du bot (discord.botToken) est refusé");
-		connection.send(OutgoingMessage.fromBot("ignoré"));
+		connection.send(OutgoingMessage.fromBot(STEVE, "ignoré"));
 		assertFalse(log.text().contains("mauvais-jeton"));
 	}
 
@@ -224,7 +224,7 @@ class JdaDiscordConnectionTest {
 		connect(FakeDiscord.BOT_TOKEN);
 
 		for (int i = 0; i < 3; i++) {
-			connection.send(OutgoingMessage.fromBot("perdu"));
+			connection.send(OutgoingMessage.fromBot(STEVE, "perdu"));
 			nextPosted();
 		}
 

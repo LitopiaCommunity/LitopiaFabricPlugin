@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import fr.litopia.services.game.PlayerCount;
@@ -35,13 +37,15 @@ class PlayerFeedTest {
 		statistics.stoneMined = 12;
 
 		feed.onJoin(STEVE, statistics, new PlayerCount(1, 20));
+		String joined = stats("join", true);
+		statistics.walkedCm = 1300;
 		tick(READING);
 		feed.onLeave(STEVE, new PlayerCount(0, 20));
 
 		String expected = hello("")
 				+ "event: player-join\ndata: {" + IDENTITY + ",\"at\":\"" + NOW + "\",\"online\":1,\"maxPlayers\":20}\n\n"
-				+ stats("join", true)
-				+ live(1234, 12)
+				+ joined
+				+ live(1300, 12, "\"minecraft:custom\":{\"minecraft:walk_one_cm\":1300}")
 				+ stats("leave", false)
 				+ "event: player-leave\ndata: {" + IDENTITY + ",\"at\":\"" + NOW + "\",\"online\":0,\"maxPlayers\":20}\n\n";
 		assertEquals(expected, received(subscriber));
@@ -63,21 +67,57 @@ class PlayerFeedTest {
 	}
 
 	@Test
-	void sendsLiveTotalsOnlyWhenTheyChangeOrOnceAMinute() throws Exception {
+	void sendsOnlyWhatChangedAndDurationsOnceAMinute() throws Exception {
 		Subscriber subscriber = subscribe();
 		feed.onJoin(STEVE, statistics, new PlayerCount(1, 20));
 		String beginning = hello("")
 				+ "event: player-join\ndata: {" + IDENTITY + ",\"at\":\"" + NOW + "\",\"online\":1,\"maxPlayers\":20}\n\n"
 				+ stats("join", true);
 
-		tick(READING * 30);
+		statistics.playTimeTicks = 140;
+		tick(READING * 29);
 		statistics.stoneMined = 1;
 		tick(READING);
-		tick(READING * 29);
-		String beforeReminder = live(0, 0) + live(0, 1);
+		String beforeReminder = live(0, 1,
+				"\"minecraft:custom\":{\"minecraft:play_time\":140},\"minecraft:mined\":{\"minecraft:stone\":1}");
+		statistics.playTimeTicks = 180;
+		tick(READING * 30);
+		String reminder = live(0, 1, "\"minecraft:custom\":{\"minecraft:play_time\":180}");
+
+		assertEquals(beginning + beforeReminder + reminder, received(subscriber));
+	}
+
+	/** Une valeur qui revient à celle du relevé précédent doit être renvoyée à l'abonné arrivé entre les deux. */
+	@Test
+	void keepsTwoSubscribersExactWhenOneArrivesBetweenTwoReadings() throws Exception {
+		Subscriber first = subscribe();
+		feed.onJoin(STEVE, statistics, new PlayerCount(1, 20));
 		tick(READING);
 
-		assertEquals(beginning + beforeReminder + live(0, 1), received(subscriber));
+		statistics.walkedCm = 100;
+		statistics.stoneMined = 1;
+		Subscriber second = subscribe();
+		statistics.walkedCm = 0;
+		tick(READING);
+
+		assertEquals(statistics.exportAll(), rebuiltStats(received(first)));
+		assertEquals(statistics.exportAll(), rebuiltStats(received(second)));
+	}
+
+	@Test
+	void keepsASubscriberExactAfterATimeWithoutAny() throws Exception {
+		Subscriber first = subscribe();
+		feed.onJoin(STEVE, statistics, new PlayerCount(1, 20));
+		first.cut();
+		tick(READING);
+
+		statistics.walkedCm = 100;
+		tick(READING);
+		Subscriber second = subscribe();
+		statistics.walkedCm = 0;
+		tick(READING);
+
+		assertEquals(statistics.exportAll(), rebuiltStats(received(second)));
 	}
 
 	@Test
@@ -116,6 +156,30 @@ class PlayerFeedTest {
 		return output.toString(StandardCharsets.UTF_8);
 	}
 
+	/** Comme le site : chaque état complet remplace le précédent, chaque changement se pose par-dessus. */
+	private static JsonObject rebuiltStats(String events) {
+		JsonObject stats = new JsonObject();
+
+		for (String event : events.split("\n\n")) {
+			String json = event.substring(event.indexOf("data: ") + "data: ".length());
+			JsonObject changes = JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("stats");
+
+			if (event.startsWith("event: player-stats\n")) {
+				stats = changes;
+			} else if (event.startsWith("event: player-live\n")) {
+				merge(stats, changes);
+			}
+		}
+
+		return stats;
+	}
+
+	private static void merge(JsonObject stats, JsonObject changes) {
+		for (String type : changes.keySet()) {
+			changes.getAsJsonObject(type).asMap().forEach(stats.getAsJsonObject(type)::add);
+		}
+	}
+
 	private static String hello(String players) {
 		return "event: hello\ndata: {\"protocol\":1,\"world\":\"LitopiaS9\",\"minecraftVersion\":\"26.4.1\","
 				+ "\"maxPlayers\":20,\"players\":[" + players + "]}\n\n";
@@ -124,12 +188,14 @@ class PlayerFeedTest {
 	private String stats(String reason, boolean online) {
 		return "event: player-stats\ndata: {" + IDENTITY + ",\"reason\":\"" + reason + "\",\"online\":" + online
 				+ ",\"at\":\"" + NOW + "\",\"world\":\"LitopiaS9\",\"stats\":{"
-				+ "\"minecraft:custom\":{\"minecraft:walk_one_cm\":" + statistics.walkedCm + "},"
+				+ "\"minecraft:custom\":{\"minecraft:walk_one_cm\":" + statistics.walkedCm
+				+ ",\"minecraft:play_time\":" + statistics.playTimeTicks + "},"
 				+ "\"minecraft:mined\":{\"minecraft:stone\":" + statistics.stoneMined + "}}}\n\n";
 	}
 
-	private static String live(int distanceCm, int blocksMined) {
+	private String live(int distanceCm, int blocksMined, String stats) {
 		return "event: player-live\ndata: {\"uuid\":\"" + UUID_TEXT + "\",\"at\":\"" + NOW + "\",\"distanceCm\":"
-				+ distanceCm + ",\"blocksMined\":" + blocksMined + ",\"playTimeTicks\":100}\n\n";
+				+ distanceCm + ",\"blocksMined\":" + blocksMined + ",\"playTimeTicks\":" + statistics.playTimeTicks
+				+ ",\"stats\":{" + stats + "}}\n\n";
 	}
 }

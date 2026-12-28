@@ -59,7 +59,6 @@ public class BridgeGameTest {
 				.thenWaitUntil(() -> checkHello(helper, waitFor(helper, subscriber, 0, "hello"), 0))
 				.thenExecute(() -> steve = join(helper, NAME))
 				.thenWaitUntil(() -> checkJoin(helper))
-				.thenWaitUntil(() -> waitFor(helper, subscriber, 3, "player-live"))
 				.thenExecute(() -> mineAndWalk(steve.player()))
 				.thenWaitUntil(() -> checkLive(helper))
 				.thenExecute(() -> speak(server))
@@ -69,6 +68,7 @@ public class BridgeGameTest {
 				.thenWaitUntil(() -> checkVulnerable(helper))
 				.thenExecute(() -> steve.player().kill(helper.getLevel()))
 				.thenExecute(() -> checkDiscord(helper, 2, NAME, "💀 **Steve\\_ was killed**"))
+				.thenWaitUntil(() -> checkLiveDeath(helper))
 				.thenExecute(() -> leave(steve.player()))
 				.thenExecute(() -> checkDiscord(helper, 3, BOT, "🚪 **Steve\\_ à quitté Litopia** [0/1]"))
 				.thenWaitUntil(() -> checkLeave(helper, server))
@@ -107,10 +107,20 @@ public class BridgeGameTest {
 	}
 
 	private void checkLive(GameTestHelper helper) {
-		Event live = waitFor(helper, subscriber, 4, "player-live");
+		Event live = waitForLive(helper, "minecraft:jump");
 		helper.assertValueEqual(live.data().get("blocksMined").getAsLong(), 15L, "blocksMined");
 		helper.assertValueEqual(live.data().get("distanceCm").getAsLong(), 1_234L, "distanceCm");
 		helper.assertValueEqual(live.data().get("playTimeTicks").getAsLong(), 40L, "playTimeTicks");
+		helper.assertValueEqual(live.data().get("stats"), JsonParser.parseString("""
+				{"minecraft:mined":{"minecraft:stone":12,"minecraft:dirt":3},
+				"minecraft:custom":{"minecraft:walk_one_cm":1000,"minecraft:aviate_one_cm":234,
+				"minecraft:jump":5,"minecraft:play_time":40}}"""), "stats");
+	}
+
+	private void checkLiveDeath(GameTestHelper helper) {
+		JsonObject stats = waitForLive(helper, "minecraft:deaths").data().getAsJsonObject("stats");
+		helper.assertValueEqual(stats.getAsJsonObject("minecraft:custom").get("minecraft:deaths").getAsInt(), 1, "deaths");
+		helper.assertFalse(stats.has("minecraft:mined"), "blocs inchangés renvoyés");
 	}
 
 	/** /me et /say passent par la même diffusion : ils ne doivent pas arriver sur Discord. */
@@ -180,14 +190,15 @@ public class BridgeGameTest {
 		TestEnvironment.lastSubscriber = lateSubscriber;
 	}
 
-	private static void checkDiscord(GameTestHelper helper, int index, String author, String content) {
+	private void checkDiscord(GameTestHelper helper, int index, String author, String content) {
 		List<OutgoingMessage> messages = TestEnvironment.DISCORD.messages;
 		helper.assertTrue(messages.size() > index, "message absent de Discord : " + content);
 
 		OutgoingMessage message = messages.get(index);
-		String actualAuthor = message.author() == null ? BOT : message.author().name();
+		String avatarUrl = "https://mc-heads.net/avatar/" + steve.player().getUUID() + "/128";
 		helper.assertValueEqual(message.content(), content, "message");
-		helper.assertTrue(Objects.equals(actualAuthor, author), "auteur : " + actualAuthor);
+		helper.assertValueEqual(message.avatarUrl(), avatarUrl, "icône");
+		helper.assertTrue(Objects.equals(message.playerName(), author), "auteur : " + message.playerName());
 	}
 
 	private static Event waitFor(GameTestHelper helper, EventSubscriber subscriber, int index, String name) {
@@ -200,6 +211,23 @@ public class BridgeGameTest {
 
 		helper.assertValueEqual(event.name(), name, "évènement");
 		return event;
+	}
+
+	/** Le premier relevé en direct qui contient cette statistique du type « custom ». */
+	private Event waitForLive(GameTestHelper helper, String identifier) {
+		for (Event event : subscriber.events) {
+			if (event.name().equals("player-live") && customStats(event).has(identifier)) {
+				return event;
+			}
+		}
+
+		pause();
+		throw helper.assertionException("relevé en direct attendu : " + identifier);
+	}
+
+	private static JsonObject customStats(Event event) {
+		JsonObject custom = event.data().getAsJsonObject("stats").getAsJsonObject("minecraft:custom");
+		return custom == null ? new JsonObject() : custom;
 	}
 
 	private static Event waitForLast(GameTestHelper helper, EventSubscriber subscriber, String name) {

@@ -31,12 +31,12 @@ public final class DiscordBridge implements PlayerListener {
 
 	@Override
 	public void onJoin(PlayerIdentity player, PlayerStatistics statistics, PlayerCount count) {
-		connection.send(OutgoingMessage.fromBot(BridgeTexts.join(player.name(), count)));
+		connection.send(OutgoingMessage.fromBot(player.uuid(), BridgeTexts.join(player.name(), count)));
 	}
 
 	@Override
 	public void onLeave(PlayerIdentity player, PlayerCount count) {
-		connection.send(OutgoingMessage.fromBot(BridgeTexts.leave(player.name(), count)));
+		connection.send(OutgoingMessage.fromBot(player.uuid(), BridgeTexts.leave(player.name(), count)));
 	}
 
 	@Override

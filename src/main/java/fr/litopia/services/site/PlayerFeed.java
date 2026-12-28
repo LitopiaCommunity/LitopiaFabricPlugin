@@ -12,7 +12,7 @@ import java.util.function.IntSupplier;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
-import fr.litopia.services.game.LiveTotals;
+import fr.litopia.services.game.LiveChanges;
 import fr.litopia.services.game.PlayerCount;
 import fr.litopia.services.game.PlayerIdentity;
 import fr.litopia.services.game.PlayerListener;
@@ -54,6 +54,11 @@ final class PlayerFeed implements PlayerListener {
 	/** Le premier message contient tout l'état actuel, d'un seul bloc. */
 	void subscribe(Subscriber subscriber) {
 		StringBuilder firstMessage = new StringBuilder(SseFormat.event("hello", hello()));
+
+		if (!subscribers.isEmpty()) {
+			// Les changements suivants partiront du « sync » : les autres abonnés doivent être au même point.
+			onlinePlayers.values().forEach(player -> publishChanges(player, true));
+		}
 
 		for (OnlinePlayer player : onlinePlayers.values()) {
 			firstMessage.append(statsEvent(player, "sync", true));
@@ -119,17 +124,17 @@ final class PlayerFeed implements PlayerListener {
 	}
 
 	private void takeReading(OnlinePlayer player) {
-		LiveTotals totals = player.statistics.totals();
 		player.readingsSinceLastSent++;
-
-		boolean changed = player.lastSent == null || totals.hasMovedOrMinedSince(player.lastSent);
 		boolean reminderIsDue = player.readingsSinceLastSent >= READINGS_BETWEEN_REMINDERS;
 
-		if (changed || reminderIsDue) {
-			player.lastSent = totals;
+		publishChanges(player, reminderIsDue);
+	}
+
+	private void publishChanges(OnlinePlayer player, boolean evenIfIdle) {
+		player.statistics.exportChanges(evenIfIdle).ifPresent(changes -> {
 			player.readingsSinceLastSent = 0;
-			publish(SseFormat.event("player-live", live(player.identity.uuid(), totals)));
-		}
+			publish(SseFormat.event("player-live", live(player.identity.uuid(), changes)));
+		});
 	}
 
 	private void publish(String message) {
@@ -168,17 +173,18 @@ final class PlayerFeed implements PlayerListener {
 		data.addProperty("online", online);
 		data.addProperty("at", now());
 		data.addProperty("world", game.world());
-		data.add("stats", player.statistics.export());
+		data.add("stats", player.statistics.exportAll());
 		return SseFormat.event("player-stats", data);
 	}
 
-	private JsonObject live(UUID uuid, LiveTotals totals) {
+	private JsonObject live(UUID uuid, LiveChanges changes) {
 		JsonObject data = new JsonObject();
 		data.addProperty("uuid", uuid.toString());
 		data.addProperty("at", now());
-		data.addProperty("distanceCm", totals.distanceCm());
-		data.addProperty("blocksMined", totals.blocksMined());
-		data.addProperty("playTimeTicks", totals.playTimeTicks());
+		data.addProperty("distanceCm", changes.distanceCm());
+		data.addProperty("blocksMined", changes.blocksMined());
+		data.addProperty("playTimeTicks", changes.playTimeTicks());
+		data.add("stats", changes.stats());
 		return data;
 	}
 
@@ -198,7 +204,6 @@ final class PlayerFeed implements PlayerListener {
 		private final PlayerIdentity identity;
 		private final PlayerStatistics statistics;
 		private final Instant joinedAt;
-		private LiveTotals lastSent;
 		private int readingsSinceLastSent;
 
 		private OnlinePlayer(PlayerIdentity identity, PlayerStatistics statistics, Instant joinedAt) {

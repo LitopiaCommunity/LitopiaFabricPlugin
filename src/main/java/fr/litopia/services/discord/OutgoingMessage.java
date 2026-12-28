@@ -5,20 +5,18 @@ import java.util.UUID;
 /**
  * Message à poster par le webhook.
  *
- * @param author joueur qui parle, ou null pour parler au nom du bot
+ * @param playerName joueur qui parle, ou null pour parler au nom du bot
+ * @param avatarUrl tête du joueur concerné, même quand c'est le bot qui parle
  */
-public record OutgoingMessage(Author author, String content) {
+public record OutgoingMessage(String playerName, String avatarUrl, String content) {
 
-	public record Author(String name, String avatarUrl) {
-	}
+	private static final String AVATAR_URL = "https://mc-heads.net/avatar/%s/128";
 
-	private static final String AVATAR_URL = "https://crafatar.com/avatars/";
-
-	static OutgoingMessage fromBot(String content) {
-		return new OutgoingMessage(null, content);
+	static OutgoingMessage fromBot(UUID playerUuid, String content) {
+		return new OutgoingMessage(null, AVATAR_URL.formatted(playerUuid), content);
 	}
 
 	static OutgoingMessage fromPlayer(UUID playerUuid, String playerName, String content) {
-		return new OutgoingMessage(new Author(playerName, AVATAR_URL + playerUuid), content);
+		return new OutgoingMessage(playerName, AVATAR_URL.formatted(playerUuid), content);
 	}
 }

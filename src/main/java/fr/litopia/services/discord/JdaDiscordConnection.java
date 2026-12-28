@@ -23,7 +23,6 @@ import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.entities.IncomingWebhookClient;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.Message.MentionType;
-import net.dv8tion.jda.api.entities.SelfUser;
 import net.dv8tion.jda.api.entities.Webhook;
 import net.dv8tion.jda.api.entities.WebhookClient;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
@@ -206,7 +205,7 @@ public final class JdaDiscordConnection extends ListenerAdapter implements Disco
 		try {
 			webhook.sendMessage(message.content())
 					.setUsername(usernameOf(message))
-					.setAvatarUrl(avatarOf(message))
+					.setAvatarUrl(message.avatarUrl())
 					.setAllowedMentions(EnumSet.of(MentionType.USER))
 					.deadline(deadline.toEpochMilli())
 					.queue(sent -> onSent(), this::onSendingFailure);
@@ -231,20 +230,11 @@ public final class JdaDiscordConnection extends ListenerAdapter implements Disco
 	}
 
 	private String usernameOf(OutgoingMessage message) {
-		if (message.author() != null) {
-			return message.author().name();
+		if (message.playerName() != null) {
+			return message.playerName();
 		}
 
 		return BridgeTexts.webhookName(jda.getSelfUser().getName());
-	}
-
-	private String avatarOf(OutgoingMessage message) {
-		if (message.author() != null) {
-			return message.author().avatarUrl();
-		}
-
-		SelfUser bot = jda.getSelfUser();
-		return bot.getEffectiveAvatarUrl();
 	}
 
 	/** Une seule ligne tant que la panne dure, pour ne pas remplir le journal à chaque message. */

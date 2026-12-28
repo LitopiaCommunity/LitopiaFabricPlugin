@@ -1,9 +1,14 @@
 package fr.litopia.services.game;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 import com.google.gson.JsonObject;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.ints.IntIterator;
+import it.unimi.dsi.fastutil.objects.Reference2IntMap;
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -17,35 +22,93 @@ final class MinecraftStatistics implements PlayerStatistics {
 	private static final String DISTANCE_SUFFIX = "_one_cm";
 	private static final List<Stat<Identifier>> DISTANCES = findDistances();
 
+	/** Elles changent à chaque instant, même pour un joueur immobile. */
+	private static final Set<Stat<?>> DURATIONS = Set.of(
+			Stats.CUSTOM.get(Stats.PLAY_TIME),
+			Stats.CUSTOM.get(Stats.TOTAL_WORLD_TIME),
+			Stats.CUSTOM.get(Stats.TIME_SINCE_DEATH),
+			Stats.CUSTOM.get(Stats.TIME_SINCE_REST),
+			Stats.CUSTOM.get(Stats.CROUCH_TIME));
+
+	/** Aucune statistique n'a cette valeur : une entrée nouvelle est donc un changement, même si elle vaut 0. */
+	private static final int NEVER_EXPORTED = Integer.MIN_VALUE;
+
 	private final StatsCounter counter;
+
+	/** Valeurs du dernier export. Minecraft n'a qu'un objet par statistique : comparer les références suffit. */
+	private final Reference2IntMap<Stat<?>> exportedValues = new Reference2IntOpenHashMap<>();
+
+	/** Rempli par chaque relevé ; gardé d'une fois à l'autre pour ne pas créer une liste toutes les 2 s. */
+	private final List<Stat<?>> changedStats = new ArrayList<>();
 
 	/** Minecraft garde le même compteur de la connexion au départ, même si le joueur meurt et réapparaît. */
 	MinecraftStatistics(StatsCounter counter) {
 		this.counter = counter;
+		exportedValues.defaultReturnValue(NEVER_EXPORTED);
 	}
 
 	@Override
-	public JsonObject export() {
+	public JsonObject exportAll() {
+		exportedValues.clear();
+		findChanges();
+		return exportChangedStats();
+	}
+
+	@Override
+	public Optional<LiveChanges> exportChanges(boolean evenIfIdle) {
+		long blocksMined = findChanges();
+
+		if (!evenIfIdle && DURATIONS.containsAll(changedStats)) {
+			return Optional.empty();
+		}
+
+		long playTimeTicks = counter.getValue(Stats.CUSTOM.get(Stats.PLAY_TIME));
+		return Optional.of(new LiveChanges(sumDistances(), blocksMined, playTimeTicks, exportChangedStats()));
+	}
+
+	/**
+	 * Remplit {@link #changedStats}. Un joueur peut avoir des milliers de statistiques : un seul parcours, qui
+	 * additionne aussi les blocs cassés. Clés et valeurs sont lues côte à côte, car le parcours des entrées
+	 * créerait un objet pour chacune.
+	 *
+	 * @return le total des blocs cassés
+	 */
+	private long findChanges() {
+		long blocksMined = 0;
+		IntIterator values = counter.stats.values().iterator();
+		changedStats.clear();
+
+		for (Stat<?> stat : counter.stats.keySet()) {
+			int value = values.nextInt();
+
+			if (value != exportedValues.getInt(stat)) {
+				changedStats.add(stat);
+			}
+
+			if (stat.getType() == Stats.BLOCK_MINED) {
+				blocksMined += value;
+			}
+		}
+
+		return blocksMined;
+	}
+
+	private JsonObject exportChangedStats() {
 		JsonObject byType = new JsonObject();
 
-		for (Object2IntMap.Entry<Stat<?>> entry : counter.stats.object2IntEntrySet()) {
-			Stat<?> stat = entry.getKey();
+		for (Stat<?> stat : changedStats) {
+			int value = counter.getValue(stat);
 			String type = BuiltInRegistries.STAT_TYPE.getKey(stat.getType()).toString();
 
 			if (!byType.has(type)) {
 				byType.add(type, new JsonObject());
 			}
 
-			byType.getAsJsonObject(type).addProperty(identifierOf(stat), entry.getIntValue());
+			byType.getAsJsonObject(type).addProperty(identifierOf(stat), value);
+			exportedValues.put(stat, value);
 		}
 
 		return byType;
-	}
-
-	@Override
-	public LiveTotals totals() {
-		long playTimeTicks = counter.getValue(Stats.CUSTOM.get(Stats.PLAY_TIME));
-		return new LiveTotals(sumDistances(), sumBlocksMined(), playTimeTicks);
 	}
 
 	private long sumDistances() {
@@ -53,18 +116,6 @@ final class MinecraftStatistics implements PlayerStatistics {
 
 		for (Stat<Identifier> distance : DISTANCES) {
 			total += counter.getValue(distance);
-		}
-
-		return total;
-	}
-
-	private long sumBlocksMined() {
-		long total = 0;
-
-		for (Object2IntMap.Entry<Stat<?>> entry : counter.stats.object2IntEntrySet()) {
-			if (entry.getKey().getType() == Stats.BLOCK_MINED) {
-				total += entry.getIntValue();
-			}
 		}
 
 		return total;
