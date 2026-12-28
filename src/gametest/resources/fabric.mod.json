@@ -1,0 +1,19 @@
+{
+	"schemaVersion": 1,
+	"id": "litopia_services_gametest",
+	"version": "1.0.0",
+	"name": "Essais de Litopia Services",
+	"environment": "server",
+	"entrypoints": {
+		"server": [
+			"fr.litopia.services.gametest.TestEnvironment"
+		],
+		"fabric-gametest": [
+			"fr.litopia.services.gametest.BridgeGameTest",
+			"fr.litopia.services.gametest.EmbeddedLibrariesGameTest"
+		]
+	},
+	"depends": {
+		"litopia_services": "*"
+	}
+}

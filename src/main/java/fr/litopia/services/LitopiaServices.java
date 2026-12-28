@@ -1,25 +1,31 @@
 package fr.litopia.services;
 
-import fr.litopia.services.api.events.*;
-import net.fabricmc.api.DedicatedServerModInitializer;
-import org.springframework.boot.SpringApplication;
+import java.nio.file.Path;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
+
+import fr.litopia.services.config.ConfigException;
+import fr.litopia.services.config.ConfigFile;
+
+/** Point d'entrée du mod. */
 public class LitopiaServices implements DedicatedServerModInitializer {
+
+	static final String CONFIG_PATH = "config/litopia-services.json";
+
+	private static final Logger LOGGER = LoggerFactory.getLogger("litopia_services");
 
 	@Override
 	public void onInitializeServer() {
-		System.out.println("Litopia Service Initialized");
+		Path path = FabricLoader.getInstance().getConfigDir().resolve("litopia-services.json");
 
-		//PlayerChatEvent.EVENT.register((player, message) ->	System.out.println("Chat event : " + player.getEntityName() + " : " + message));
-
-		//PlayerJoinEvent.EVENT.register((player, server) -> System.out.println("Player join event : " + player.getEntityName()));
-
-		PlayerLeaveEvent.EVENT.register((player, server) -> System.out.println("Player leave event : " + player.getEntityName()));
-
-		PlayerDeathEvent.EVENT.register((player, damageSource) -> System.out.println("Player death event : " + player.getEntityName()+ " with death message : " + damageSource.getDeathMessage(player).getString()));
-
-		PlayerKillPlayerEvent.EVENT.register((killer, killed) -> System.out.println("Player kill player event : " + killed.getEntityName() + " killed by " + killer.getName().getString()));
-
-		SpringApplication.run(LitopiaSpring.class);
+		try {
+			new ServicesRuntime(new ConfigFile(path).loadOrCreate()).register();
+		} catch (ConfigException exception) {
+			LOGGER.error("Litopia Services éteint, {} : {}", CONFIG_PATH, exception.getMessage());
+		}
 	}
 }
