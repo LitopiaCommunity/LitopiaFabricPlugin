@@ -44,8 +44,9 @@ public final class GameEvents {
 	private void playerJoined(ServerPlayer player) {
 		PlayerIdentity identity = identityOf(player);
 		PlayerStatistics statistics = new MinecraftStatistics(player.getStats());
+		PlayerVitals vitals = () -> readVitals(player);
 		PlayerCount count = countPlayers(player, true);
-		notifyListeners(listener -> listener.onJoin(identity, statistics, count));
+		notifyListeners(listener -> listener.onJoin(identity, statistics, vitals, count));
 	}
 
 	private void playerLeft(ServerPlayer player) {
@@ -80,6 +81,16 @@ public final class GameEvents {
 				LOGGER.error("Évènement de jeu mal traité par {}", listener.getClass().getSimpleName(), exception);
 			}
 		}
+	}
+
+	/**
+	 * Minecraft crée un nouveau joueur à chaque réapparition : celui de l'arrivée garderait la vie qu'il avait
+	 * en mourant. Il ne sert que s'il n'est pas dans la liste, tout au début ou tout à la fin de sa visite.
+	 */
+	private static Vitals readVitals(ServerPlayer joined) {
+		ServerPlayer current = joined.level().getServer().getPlayerList().getPlayer(joined.getUUID());
+		ServerPlayer player = current == null ? joined : current;
+		return new Vitals(player.getHealth(), player.getMaxHealth(), player.getArmorValue());
 	}
 
 	/**

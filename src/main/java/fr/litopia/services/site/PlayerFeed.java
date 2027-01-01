@@ -17,6 +17,8 @@ import fr.litopia.services.game.PlayerCount;
 import fr.litopia.services.game.PlayerIdentity;
 import fr.litopia.services.game.PlayerListener;
 import fr.litopia.services.game.PlayerStatistics;
+import fr.litopia.services.game.PlayerVitals;
+import fr.litopia.services.game.Vitals;
 
 /**
  * Tient la liste des joueurs et envoie chaque évènement aux abonnés.
@@ -80,8 +82,8 @@ final class PlayerFeed implements PlayerListener {
 	}
 
 	@Override
-	public void onJoin(PlayerIdentity identity, PlayerStatistics statistics, PlayerCount count) {
-		OnlinePlayer player = new OnlinePlayer(identity, statistics, clock.instant());
+	public void onJoin(PlayerIdentity identity, PlayerStatistics statistics, PlayerVitals vitals, PlayerCount count) {
+		OnlinePlayer player = new OnlinePlayer(identity, statistics, vitals, clock.instant());
 		onlinePlayers.put(identity.uuid(), player);
 		departedPlayers.remove(identity.uuid());
 
@@ -130,10 +132,15 @@ final class PlayerFeed implements PlayerListener {
 		publishChanges(player, reminderIsDue);
 	}
 
+	/** La vie remonte sans qu'aucune statistique ne change : elle suffit à déclencher un envoi. */
 	private void publishChanges(OnlinePlayer player, boolean evenIfIdle) {
-		player.statistics.exportChanges(evenIfIdle).ifPresent(changes -> {
+		Vitals vitals = player.vitals.read();
+		boolean vitalsChanged = !vitals.equals(player.sentVitals);
+
+		player.statistics.exportChanges(evenIfIdle || vitalsChanged).ifPresent(changes -> {
 			player.readingsSinceLastSent = 0;
-			publish(SseFormat.event("player-live", live(player.identity.uuid(), changes)));
+			player.sentVitals = vitals;
+			publish(SseFormat.event("player-live", live(player.identity.uuid(), changes, vitals)));
 		});
 	}
 
@@ -173,19 +180,33 @@ final class PlayerFeed implements PlayerListener {
 		data.addProperty("online", online);
 		data.addProperty("at", now());
 		data.addProperty("world", game.world());
+
+		if (online) {
+			// Les autres abonnés viennent de la recevoir : voir subscribe().
+			player.sentVitals = player.vitals.read();
+			addVitals(data, player.sentVitals);
+		}
+
 		data.add("stats", player.statistics.exportAll());
 		return SseFormat.event("player-stats", data);
 	}
 
-	private JsonObject live(UUID uuid, LiveChanges changes) {
+	private JsonObject live(UUID uuid, LiveChanges changes, Vitals vitals) {
 		JsonObject data = new JsonObject();
 		data.addProperty("uuid", uuid.toString());
 		data.addProperty("at", now());
 		data.addProperty("distanceCm", changes.distanceCm());
 		data.addProperty("blocksMined", changes.blocksMined());
 		data.addProperty("playTimeTicks", changes.playTimeTicks());
+		addVitals(data, vitals);
 		data.add("stats", changes.stats());
 		return data;
+	}
+
+	private static void addVitals(JsonObject data, Vitals vitals) {
+		data.addProperty("health", vitals.health());
+		data.addProperty("maxHealth", vitals.maxHealth());
+		data.addProperty("armor", vitals.armor());
 	}
 
 	private static JsonObject identity(PlayerIdentity player) {
@@ -203,12 +224,18 @@ final class PlayerFeed implements PlayerListener {
 
 		private final PlayerIdentity identity;
 		private final PlayerStatistics statistics;
+		private final PlayerVitals vitals;
 		private final Instant joinedAt;
 		private int readingsSinceLastSent;
 
-		private OnlinePlayer(PlayerIdentity identity, PlayerStatistics statistics, Instant joinedAt) {
+		/** Vie et armure du dernier envoi, ou null avant le premier. */
+		private Vitals sentVitals;
+
+		private OnlinePlayer(PlayerIdentity identity, PlayerStatistics statistics, PlayerVitals vitals,
+				Instant joinedAt) {
 			this.identity = identity;
 			this.statistics = statistics;
+			this.vitals = vitals;
 			this.joinedAt = joinedAt;
 		}
 	}

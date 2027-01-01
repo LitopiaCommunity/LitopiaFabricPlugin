@@ -55,14 +55,17 @@ Sans le bon jeton, la réponse est 401.
 | --- | --- |
 | `hello` | À la connexion : monde, version, joueurs présents. |
 | `player-join` | Un joueur arrive. |
-| `player-stats` | Toutes ses statistiques. `reason` vaut `sync` (envoyé après `hello` pour chaque joueur vu depuis le démarrage), `join` ou `leave`. |
-| `player-live` | Toutes les 2 s si une statistique a changé, sinon une fois par minute. Contient les totaux et, dans `stats`, seulement les statistiques qui ont changé. |
+| `player-stats` | Toutes ses statistiques. `reason` vaut `sync` (envoyé après `hello` pour chaque joueur vu depuis le démarrage), `join` ou `leave`. Avec sa vie et son armure s'il est connecté. |
+| `player-live` | Toutes les 2 s si une statistique, la vie ou l'armure a changé, sinon une fois par minute. Contient les totaux, la vie, l'armure et, dans `stats`, seulement les statistiques qui ont changé. |
 | `player-leave` | Un joueur part. |
 
 Toutes les valeurs sont des totaux cumulés, jamais des écarts : poser chaque `stats` de `player-live` par-dessus celles
 du dernier `player-stats` redonne l'état exact. Les durées qui avancent toutes seules (temps de jeu, temps depuis la
 dernière mort…) ne déclenchent pas d'envoi à elles seules : elles partent avec le changement suivant, ou au bout
 d'une minute.
+
+La vie et l'armure sont celles de l'instant, depuis la version 2.2 : `health` et `maxHealth` en points de vie (2 par
+cœur, `health` vaut 0 pour un joueur mort), `armor` en points d'armure (de 0 à 30). Un joueur reparti n'en a pas.
 
 `world` est le nom du dossier du monde (`level-name` dans `server.properties`). Il doit changer à chaque saison, sinon
 le site confondrait leurs statistiques.

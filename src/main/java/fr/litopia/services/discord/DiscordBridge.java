@@ -7,6 +7,7 @@ import fr.litopia.services.game.PlayerCount;
 import fr.litopia.services.game.PlayerIdentity;
 import fr.litopia.services.game.PlayerListener;
 import fr.litopia.services.game.PlayerStatistics;
+import fr.litopia.services.game.PlayerVitals;
 
 /** Recopie la partie dans le salon Discord, et le salon Discord dans la partie. */
 public final class DiscordBridge implements PlayerListener {
@@ -30,7 +31,7 @@ public final class DiscordBridge implements PlayerListener {
 	}
 
 	@Override
-	public void onJoin(PlayerIdentity player, PlayerStatistics statistics, PlayerCount count) {
+	public void onJoin(PlayerIdentity player, PlayerStatistics statistics, PlayerVitals vitals, PlayerCount count) {
 		connection.send(OutgoingMessage.fromBot(player.uuid(), BridgeTexts.join(player.name(), count)));
 	}
 

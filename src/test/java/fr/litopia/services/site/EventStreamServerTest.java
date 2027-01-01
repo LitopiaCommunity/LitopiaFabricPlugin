@@ -31,6 +31,8 @@ import org.junit.jupiter.api.Test;
 import fr.litopia.services.config.SiteSettings;
 import fr.litopia.services.game.PlayerCount;
 import fr.litopia.services.game.PlayerIdentity;
+import fr.litopia.services.game.PlayerVitals;
+import fr.litopia.services.game.Vitals;
 
 /** Vrai serveur HTTP local ; un fil unique joue le rôle du fil du serveur de jeu. */
 class EventStreamServerTest {
@@ -38,6 +40,7 @@ class EventStreamServerTest {
 	private static final String TOKEN = "jeton-d-essai";
 	private static final PlayerIdentity STEVE = new PlayerIdentity(UUID.randomUUID(), "Steve");
 	private static final PlayerCount COUNT = new PlayerCount(1, 20);
+	private static final PlayerVitals HEALTHY = () -> new Vitals(20, 20, 0);
 
 	private final ExecutorService gameThread = Executors.newSingleThreadExecutor();
 	private final HttpClient client = HttpClient.newHttpClient();
@@ -85,7 +88,7 @@ class EventStreamServerTest {
 		assertEquals("text/event-stream; charset=utf-8", response.headers().firstValue("Content-Type").orElseThrow());
 		assertEquals("event: hello", reader.readLine());
 
-		onGameThread(() -> link.listener().onJoin(STEVE, new FakeStatistics(), COUNT));
+		onGameThread(() -> link.listener().onJoin(STEVE, new FakeStatistics(), HEALTHY, COUNT));
 		onGameThread(() -> link.listener().onLeave(STEVE, new PlayerCount(0, 20)));
 		onGameThread(link::stop);
 
@@ -116,7 +119,7 @@ class EventStreamServerTest {
 			PlayerIdentity longName = new PlayerIdentity(UUID.randomUUID(), "x".repeat(100_000));
 			assertTimeoutPreemptively(Duration.ofSeconds(10), () -> onGameThread(() -> {
 				for (int i = 0; i < 2_000; i++) {
-					link.listener().onJoin(longName, new FakeStatistics(), COUNT);
+					link.listener().onJoin(longName, new FakeStatistics(), HEALTHY, COUNT);
 				}
 			}));
 

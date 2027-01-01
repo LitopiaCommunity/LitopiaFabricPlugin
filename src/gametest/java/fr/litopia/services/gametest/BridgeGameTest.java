@@ -26,6 +26,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.stats.Stats;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -61,6 +62,8 @@ public class BridgeGameTest {
 				.thenWaitUntil(() -> checkJoin(helper))
 				.thenExecute(() -> mineAndWalk(steve.player()))
 				.thenWaitUntil(() -> checkLive(helper))
+				.thenExecute(() -> hurtAndArm(steve.player()))
+				.thenWaitUntil(() -> checkLiveVitals(helper))
 				.thenExecute(() -> speak(server))
 				.thenExecute(() -> checkDiscord(helper, 1, NAME, "**salut** @everyone"))
 				.thenExecute(() -> TestEnvironment.DISCORD.writeInChannel("alex", "§cbonjour\ntous"))
@@ -94,6 +97,9 @@ public class BridgeGameTest {
 		helper.assertValueEqual(join.data().get("name").getAsString(), NAME, "name");
 		helper.assertValueEqual(join.data().get("online").getAsInt(), 1, "online");
 		helper.assertValueEqual(stats.data().get("reason").getAsString(), "join", "reason");
+		helper.assertValueEqual(stats.data().get("health").getAsFloat(), 20f, "health");
+		helper.assertValueEqual(stats.data().get("maxHealth").getAsFloat(), 20f, "maxHealth");
+		helper.assertValueEqual(stats.data().get("armor").getAsInt(), 0, "armor");
 		checkDiscord(helper, 0, BOT, "👋 **Steve\\_** à rejoint Litopia [1/1]");
 	}
 
@@ -117,8 +123,32 @@ public class BridgeGameTest {
 				"minecraft:jump":5,"minecraft:play_time":40}}"""), "stats");
 	}
 
+	/**
+	 * Ni l'un ni l'autre ne touche à une statistique : le relevé doit partir quand même.
+	 * Le faux joueur n'a pas de client pour le faire vivre : un plastron posé sur lui ne compterait jamais.
+	 */
+	private static void hurtAndArm(ServerPlayer player) {
+		player.setHealth(7.5f);
+		player.getAttribute(Attributes.ARMOR).setBaseValue(8);
+	}
+
+	private void checkLiveVitals(GameTestHelper helper) {
+		Event live = subscriber.events.getLast();
+
+		if (!live.name().equals("player-live") || live.data().get("armor").getAsInt() == 0) {
+			pause();
+			throw helper.assertionException("relevé en direct attendu : vie et armure");
+		}
+
+		helper.assertValueEqual(live.data().get("health").getAsFloat(), 7.5f, "health");
+		helper.assertValueEqual(live.data().get("maxHealth").getAsFloat(), 20f, "maxHealth");
+		helper.assertValueEqual(live.data().get("armor").getAsInt(), 8, "armor");
+	}
+
 	private void checkLiveDeath(GameTestHelper helper) {
-		JsonObject stats = waitForLive(helper, "minecraft:deaths").data().getAsJsonObject("stats");
+		Event death = waitForLive(helper, "minecraft:deaths");
+		helper.assertValueEqual(death.data().get("health").getAsFloat(), 0f, "health");
+		JsonObject stats = death.data().getAsJsonObject("stats");
 		helper.assertValueEqual(stats.getAsJsonObject("minecraft:custom").get("minecraft:deaths").getAsInt(), 1, "deaths");
 		helper.assertFalse(stats.has("minecraft:mined"), "blocs inchangés renvoyés");
 	}

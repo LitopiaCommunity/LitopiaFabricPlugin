@@ -3,8 +3,11 @@ package fr.litopia.services.game;
 /** Ce qui intéresse Discord et le site dans la partie. Tout est appelé sur le fil du serveur de jeu. */
 public interface PlayerListener {
 
-	/** @param count joueurs connectés, celui qui arrive compris */
-	default void onJoin(PlayerIdentity player, PlayerStatistics statistics, PlayerCount count) {
+	/**
+	 * @param statistics à garder pour les lire plus tard, comme {@code vitals}
+	 * @param count      joueurs connectés, celui qui arrive compris
+	 */
+	default void onJoin(PlayerIdentity player, PlayerStatistics statistics, PlayerVitals vitals, PlayerCount count) {
 	}
 
 	/** @param count joueurs restants */
